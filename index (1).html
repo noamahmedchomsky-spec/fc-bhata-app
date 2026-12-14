@@ -1,0 +1,231 @@
+<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FC Bhata Smart Form Assistant</title><meta name="theme-color" content="#173057">
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 "Noto Sans Bengali",system-ui,sans-serif;background:#f2f5f9;color:#172238}
+nav{background:#173057;padding:8px;display:flex;gap:6px;overflow-x:auto;position:sticky;top:0;z-index:2}
+nav button{background:none;color:#fff;border:0;white-space:nowrap}nav .on{background:#f4b000;color:#172238}
+main{max-width:900px;margin:auto;padding:12px}button,input,select{font:inherit;padding:9px 12px;border:1px solid #c5cfdd;border-radius:8px;background:#fff;color:inherit}
+button{cursor:pointer}.pri{background:#173057;color:#fff}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+label{display:block;font-size:13px}label input,label select{width:100%}fieldset{border:1px solid #c5cfdd;border-radius:10px;background:#fff;margin:10px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.card{background:#fff;border-left:5px solid #f4b000;padding:10px;margin:8px 0}
+.stat b{font-size:28px;display:block}.bad{color:#b3261e}summary{font-weight:700;cursor:pointer;padding:6px 0}
+</style></head><body><nav id="nav"></nav><main id="main">লোড হচ্ছে… / Loading…</main><pre id="boot" style="white-space:pre-wrap;color:#b3261e;padding:12px"></pre>
+<script>function say(t){document.getElementById('boot').textContent+=t+'\n'}
+addEventListener('error',e=>say('ERROR: '+(e.message||'file not loaded: '+(e.target.src||''))),true);
+addEventListener('unhandledrejection',e=>say('ERROR: '+e.reason));
+setTimeout(()=>{if(document.getElementById('main').textContent.startsWith('লোড'))say('ERROR: app did not start (storage may be blocked)')},6000)</script>
+<script>
+// Field mapping from the portal screenshots. Field: [key, বাংলা, English, required(1), type]
+// type: text (default), date, num, tel, nid, a|b|c (select), +a|b|c (multi-check)
+const F=(s)=>s.trim().split('\n').map(l=>{const[k,b,e,r,t]=l.split(';');return{k,b,e,r:r==='1',t:t||'text'}});
+const addr=(p,bn,en)=>F(`
+${p}div;${bn} বিভাগ;${en} division;1
+${p}dist;${bn} জেলা;${en} district;1
+${p}type;${bn} এলাকার ধরন;${en} area type;1
+${p}upz;${bn} উপজেলা;${en} upazila;1
+${p}sub;${bn} সাব লোকেশন;${en} sub-location;1
+${p}uni;${bn} ইউনিয়ন;${en} union;1
+${p}ward;${bn} ওয়ার্ড;${en} ward;1
+${p}post;${bn} পোস্ট কোড;${en} post code;1;num
+${p}vill;${bn} গ্রাম/বাড়ি, রোড, ব্লক, সেকশন;${en} village/house, road;1`);
+const SECTIONS=[
+['ver','যাচাইকরণ','Verification',F(`
+nameBn;সম্পূর্ণ নাম (বাংলা);Full name (Bangla);1
+nameEn;সম্পূর্ণ নাম (ইংরেজি);Full name (English);1
+nid;জাতীয় পরিচিতি নম্বর;NID number;1;nid
+dob;জন্ম তারিখ;Date of birth;1;date
+sex;লিঙ্গ;Gender;1;নারী|পুরুষ|হিজড়া`)],
+['per','ব্যক্তিগত তথ্য','Personal',F(`
+fBn;পিতার নাম (বাংলা);Father (Bangla);1
+fEn;পিতার নাম (ইংরেজি);Father (English);1
+mBn;মাতার নাম (বাংলা);Mother (Bangla);1
+mEn;মাতার নাম (ইংরেজি);Mother (English);1
+mobile;মোবাইল নম্বর;Mobile;1;tel
+marital;বৈবাহিক অবস্থা;Marital status;1
+religion;ধর্ম;Religion;1
+nation;জাতীয়তা;Nationality;1
+age;বয়স;Age;1;num`)],
+['con','যোগাযোগের তথ্য','Contact',[...addr('c','সংগ্রহ:','Collection'),...addr('p','স্থায়ী:','Permanent')]],
+['pro','প্রোগ্রাম অনুযায়ী তথ্য','Program',F(`
+male;পুরুষ সদস্য;Male members;1;num
+female;নারী সদস্য;Female members;1;num
+hijra;হিজড়া সদস্য;Hijra members;1;num
+dss;সমাজসেবা থেকে প্রশিক্ষণ/আর্থিক সুবিধা;Received DSS training/aid;1;হ্যাঁ|না
+mfs;মোবাইল ব্যাংকিং হিসাব;Mobile banking account;1
+abM;বিদেশে পুরুষ সদস্য;Males abroad;1;num
+abF;বিদেশে মহিলা সদস্য;Females abroad;1;num
+abH;বিদেশে হিজড়া সদস্য;Hijra abroad;1;num`)],
+['bank','ব্যাংক/এমএফএস তথ্য','Bank/MFS',F(`
+acType;অ্যাকাউন্ট ধরন;Account type;1
+owner;অ্যাকাউন্টের মালিকানা;Account owner;1
+bank;ব্যাংকের নাম;Bank;1
+branch;ব্যাংক শাখা;Branch;1
+email;ইমেইল (যদি থাকে);Email`)],
+['eli','যোগ্যতার অন্যান্য তথ্য','Eligibility',F(`
+ethnic;ক্ষুদ্র নৃগোষ্ঠী;Ethnic minority household;1;হ্যাঁ|না
+area;বাসস্থান কোথায়;Dwelling location;1
+own;বসতঘরের মালিকানা;Housing ownership;1
+size;খানার সদস্য সংখ্যা;Household size;1;num
+kids;শিশু সংখ্যা;Children;1;num
+headAge;খানা প্রধানের বয়স;Head age band;1
+headEdu;খানা প্রধানের শিক্ষা;Head education;1
+husEdu;স্বামীর শিক্ষা;Husband education;1
+kitchen;পৃথক রান্নাঘর;Separate kitchen;1;হ্যাঁ|না
+dining;পৃথক খাবার ঘর;Separate dining room;1;হ্যাঁ|না
+floor;মেঝে;Floor material;1;+ঢালাই (সিমেন্ট/কংক্রিট/ইট)|টাইলস/মোজাইক|মাটি|কাঠ|বাঁশ/চাটাই/গুড়ি
+roof;ছাদ;Roof;1
+wall;দেয়াল;Wall;1
+water;খাবার পানির উৎস;Drinking water;1
+fuel;রান্নার জ্বালানি;Cooking fuel;1
+lpg;মাসিক এলপিজি পরিমাণ (এলপিজি হলে);Monthly LPG (if used)
+toilet;টয়লেট;Toilet;1
+power;বিদ্যুতের উৎস;Electricity;1
+land;মোট জমি;Total land;1
+remit;২ বছরে বিদেশ থেকে অর্থ;Remittance (2 years);1;হ্যাঁ|না
+labour;কৃষি/অকৃষি শ্রমিক সদস্য;Labourer in household;1
+diesel;কৃষিতে মাসিক ডিজেল;Monthly farm diesel;1`)],
+['fam','পারিবারিক তথ্য','Family members',F(`
+nameBn;নাম (বাংলা);Name (Bangla);1
+nameEn;নাম (ইংরেজি);Name (English);1
+rel;খানাপ্রধানের সাথে সম্পর্ক;Relation to head;1
+fBn;পিতার নাম;Father;1
+mBn;মাতার নাম;Mother;1
+sex;লিঙ্গ;Gender;1
+marital;বৈবাহিক অবস্থা;Marital status;1
+religion;ধর্ম;Religion;1
+dob;জন্ম তারিখ;Date of birth;1;date
+idType;পরিচয়পত্রের ধরন;ID type;;NID|জন্মনিবন্ধন
+idNo;পরিচয়পত্র নম্বর;ID number
+literacy;পড়তে লিখতে পারেন;Literacy;1
+edu;শিক্ষাগত যোগ্যতা;Education;1
+student;বর্তমানে শিক্ষার্থী;Student now;1;হ্যাঁ|না
+job;পেশা;Occupation;1
+health;স্বাস্থ্য/কর্মক্ষমতা;Health/work ability;1
+income;বাৎসরিক আয়;Yearly income;;num
+govt;সরকারি চাকুরিজীবী/MPO;Govt/MPO employee;;হ্যাঁ|না
+disabled;প্রতিবন্ধী;Disability;;হ্যাঁ|না
+safety;সামাজিক নিরাপত্তা কর্মসূচিভুক্ত;In safety-net programme;1;হ্যাঁ|না
+aid;সমাজসেবা থেকে সুবিধা;Received DSS aid;1;হ্যাঁ|না`)],
+['fin','অর্থ ব্যবহার','Spending plan (max 2500)',F(`
+food;খাদ্য ও ভরণপোষণ;Food;;num
+med;চিকিৎসা;Medical;;num
+school;সন্তানের শিক্ষা;Education;;num
+house;বাসস্থান মেরামত;Housing;;num
+cloth;পোশাক;Clothing;;num
+earn;আয়বর্ধক কর্মসূচি;Income generation;;num
+save;সঞ্চয়;Savings;;num
+loan;ঋণ পরিশোধ;Loan repayment;;num
+other;অন্যান্য;Other;;num`)]];
+if(typeof module!=='undefined')module.exports=SECTIONS;
+
+</script><script>
+const $=s=>document.querySelector(s), enc=new TextEncoder(), dec=new TextDecoder();
+let db,key,recs=[],view='dash',cur=null,lang='bn',q='',from='',to='',sel=new Set(),dirty=false,timer;
+const L=(b,e)=>lang==='bn'?b:e, esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const STATUS={draft:['খসড়া','Draft'],review:['যাচাই বাকি','Pending review'],ready:['যাচাইয়ের জন্য প্রস্তুত','Ready for verification'],done:['ফর্ম প্রস্তুত','Preparation complete']};
+const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const store=(n,m='readonly')=>db.transaction(n,m).objectStore(n);
+const open=()=>new Promise((ok,no)=>{const r=indexedDB.open('fcbhata2',1);r.onupgradeneeded=()=>{r.result.createObjectStore('recs',{keyPath:'id'});r.result.createObjectStore('meta');r.result.createObjectStore('audit',{autoIncrement:true})};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const log=(a,id='')=>req(store('audit','readwrite').add({t:new Date().toISOString(),a,id}));
+async function derive(pw,salt){const m=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:250000,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function seal(o,k=key){const iv=crypto.getRandomValues(new Uint8Array(12));return{iv,data:await crypto.subtle.encrypt({name:'AES-GCM',iv},k,enc.encode(JSON.stringify(o)))}}
+const unseal=async(x,k=key)=>JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:x.iv},k,x.data)));
+
+async function start(){let meta=await req(store('meta').get('auth'));
+if(!meta){meta={key:await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt'])};await req(store('meta','readwrite').put(meta,'auth'))}
+key=meta.key;recs=await Promise.all((await req(store('recs').getAll())).map(x=>unseal(x)));render()}
+onbeforeunload=e=>{if(dirty)e.preventDefault()};
+
+const fields=r=>SECTIONS.flatMap(([id,bn,en,fs])=>id==='fam'?r.m.flatMap((m,i)=>fs.map(f=>({f,v:m[f.k],id:`m.${i}.${f.k}`,s:L(bn,en)+' #'+(i+1)}))):fs.map(f=>({f,v:r.d[id+'.'+f.k],id:'d.'+id+'.'+f.k,s:L(bn,en)})));
+function problems(r){const out=[];for(const{f,v,s}of fields(r)){const n=s+': '+L(f.b,f.e);
+if(!v){if(f.r)out.push(n+L(' — নেই',' — missing'));continue}
+if(f.t==='nid'&&!/^(\d{10}|\d{13}|\d{17})$/.test(v))out.push(n+L(' — ১০/১৩/১৭ ডিজিট হতে হবে',' — must be 10/13/17 digits'));
+if(f.t==='tel'&&!/^01[3-9]\d{8}$/.test(v))out.push(n+L(' — সঠিক নয়',' — invalid'));
+if(f.t==='num'&&!/^\d+$/.test(v))out.push(n+L(' — শুধু ইংরেজি সংখ্যা',' — digits 0-9 only'))}
+const sum=SECTIONS.find(s=>s[0]==='fin')[3].reduce((a,f)=>a+(+r.d['fin.'+f.k]||0),0);
+if(sum>2500)out.push(L('অর্থ ব্যবহার ২৫০০ টাকার বেশি','Spending plan exceeds 2500')+` (${sum})`);
+if(dup(r))out.push(L('একই এনআইডি আরেকটি রেকর্ডে আছে','Duplicate NID in another record'));return out}
+const dup=r=>r.d['ver.nid']&&recs.some(x=>x.id!==r.id&&x.d['ver.nid']===r.d['ver.nid']);
+async function save(r){r.updated=new Date().toISOString();if(r.status!=='draft'&&r.status!=='review'&&problems(r).length)r.status='review';
+await req(store('recs','readwrite').put({id:r.id,...await seal(r)}));const i=recs.findIndex(x=>x.id===r.id);i<0?recs.push(r):recs[i]=r;dirty=false;log('save',r.id)}
+function go(v){if(dirty&&!confirm(L('সেভ না করে যাবেন?','Leave without saving?')))return;dirty=false;view=v;render()}
+const blank=()=>({id:crypto.randomUUID(),created:new Date().toISOString(),status:'draft',d:{},m:[{}]});
+const filtered=()=>recs.filter(r=>{const day=new Date(r.created).toLocaleDateString('en-CA');return(!q||[r.d['ver.nameBn'],r.d['ver.nameEn'],r.d['ver.nid']].join(' ').toLowerCase().includes(q.toLowerCase()))&&(!from||day>=from)&&(!to||day<=to)});
+
+function input({f,v,id}){const a=`data-p="${id}"`;v=v||'';
+if(f.t[0]==='+')return`<fieldset ${a}><legend>${esc(L(f.b,f.e))} *</legend>${f.t.slice(1).split('|').map(o=>`<div><input type="checkbox" value="${o}" ${v.split(', ').includes(o)?'checked':''}> ${o}</div>`).join('')}</fieldset>`;
+const c=f.t.includes('|')?`<select ${a}><option value=""></option>${f.t.split('|').map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select>`:`<input ${a} value="${esc(v)}" type="${f.t==='date'?'date':'text'}" ${['num','nid','tel'].includes(f.t)?'inputmode="numeric"':''}>`;
+return`<label>${esc(L(f.b,f.e))}${f.r?' *':''}${c}</label>`}
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+function csv(list){if(!list.length)return alert(L('কোনো রেকর্ড নেই','No records'));
+const cell=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};
+const n=Math.max(...list.map(r=>r.m.length)),cols=fields({d:{},m:Array(n).fill({})});
+const rows=[['Status','Created',...cols.map(c=>c.s+' | '+c.f.b+' / '+c.f.e)],...list.map(r=>{const m=Object.fromEntries(fields(r).map(x=>[x.id,x.v]));return[STATUS[r.status][1],r.created.slice(0,10),...cols.map(c=>m[c.id])]})];
+download('fc-records.csv','\ufeff'+rows.map(x=>x.map(cell).join(',')).join('\r\n'),'text/csv');list.forEach(r=>{r.exported=true;save(r)});log('export '+list.length)}
+
+function render(){const tabs=[['dash','ড্যাশবোর্ড','Dashboard'],['scan','NID স্ক্যান','Scan NID'],['new','নতুন আবেদনকারী','New applicant'],['db','ডাটাবেস','Database'],['miss','অসম্পূর্ণ তথ্য','Missing info'],['set','সেটিংস','Settings']];
+$('#nav').innerHTML=tabs.map(([v,b,e])=>`<button data-v="${v}" class="${view===v?'on':''}">${L(b,e)}</button>`).join('')+`<button data-v="lang">${L('EN','বাং')}</button>`;
+$('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>{const v=b.dataset.v;if(v==='lang'){lang=L('en','bn');return render()}if(v==='new'){if(dirty&&!confirm(L('সেভ না করে যাবেন?','Leave without saving?')))return;cur=blank();dirty=false;view='edit';return render()}go(v)});
+const M=$('#main');
+if(view==='dash'){const c=(t,n)=>`<div class="card stat">${t}<b>${n}</b></div>`;
+M.innerHTML=`<div class="grid">${c(L('মোট আবেদনকারী','Total applicants'),recs.length)}${Object.entries(STATUS).map(([k,s])=>c(L(...s),recs.filter(r=>r.status===k).length)).join('')}${c(L('এক্সপোর্ট করা','Exported'),recs.filter(r=>r.exported).length)}</div><p>${L('সব তথ্য শুধু এই ডিভাইসে আছে। সার্ভার সিঙ্ক নেই।','Stored on this device only. No server sync.')}</p>`}
+if(view==='db'||view==='miss'){const list=view==='miss'?recs.filter(r=>problems(r).length):filtered();
+M.innerHTML=(view==='db'?`<div class="row"><input id="q" placeholder="${L('নাম বা এনআইডি','Name or NID')}" value="${esc(q)}"><input id="from" type="date" value="${from}"><input id="to" type="date" value="${to}"><button id="all">${L('CSV (ফিল্টার করা সব)','CSV (all shown)')}</button><button id="some">${L('CSV (নির্বাচিত)','CSV (selected)')}</button></div>`:'')+
+(list.map(r=>{const p=problems(r);return`<div class="card">${view==='db'?`<input type="checkbox" data-s="${r.id}" ${sel.has(r.id)?'checked':''}> `:''}<b>${esc(r.d['ver.nameBn']||r.d['ver.nameEn']||'—')}</b> ${esc(r.d['ver.nid'])}<div>${L(...STATUS[r.status])}${p.length?` <span class="bad">(${p.length})</span>`:''}</div>${view==='miss'?`<details><summary>${L('তালিকা','Checklist')}</summary>${p.map(esc).join('<br>')}</details>`:''}<div class="row"><button data-e="${r.id}">${L('সম্পাদনা','Edit')}</button><button data-c="${r.id}">${L('কপি ও রিভিউ','Copy & review')}</button><button data-x="${r.id}">CSV</button></div></div>`}).join('')||`<p>${L('কোনো রেকর্ড নেই','Nothing here')}</p>`);
+if(view==='db'){for(const id of['q','from','to'])$('#'+id).onchange=e=>{const v=e.target.value;id==='q'?q=v:id==='from'?from=v:to=v;sel.clear();render()};$('#all').onclick=()=>csv(filtered());$('#some').onclick=()=>csv(recs.filter(r=>sel.has(r.id)))}
+M.querySelectorAll('[data-s]').forEach(c=>c.onchange=()=>c.checked?sel.add(c.dataset.s):sel.delete(c.dataset.s));
+for(const[a,v]of[['e','edit'],['c','copy']])M.querySelectorAll(`[data-${a}]`).forEach(b=>b.onclick=()=>{cur=structuredClone(recs.find(r=>r.id===b.dataset[a]));view=v;render()});
+M.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>csv(recs.filter(r=>r.id===b.dataset.x)))}
+if(view==='edit'){M.innerHTML=SECTIONS.map(([id,bn,en],i)=>`<details ${i?'':'open'}><summary>${L(bn,en)}</summary>${id==='con'?`<button id="same">${L('সংগ্রহের ঠিকানা = স্থায়ী ঠিকানা','Permanent = collection address')}</button>`:''}${(id==='fam'?cur.m.map((_,j)=>j):[null]).map(j=>`<div class="grid card">${fields(cur).filter(x=>j===null?x.id.startsWith(`d.${id}.`):x.id.startsWith(`m.${j}.`)).map(input).join('')}</div>`).join('')}${id==='fam'?`<button id="add">+ ${L('সদস্য যোগ','Add member')}</button>`:''}</details>`).join('')+
+`<div class="row"><select id="st">${Object.entries(STATUS).map(([k,s])=>`<option value="${k}" ${k===cur.status?'selected':''}>${L(...s)}</option>`).join('')}</select><button class="pri" id="save">${L('সেভ','Save')}</button><button id="del" class="bad">${L('মুছুন','Delete')}</button></div>`;
+const redraw=()=>{const o=[...M.querySelectorAll('details')].map(d=>d.open);render();M.querySelectorAll('details').forEach((d,i)=>d.open=o[i])};
+M.querySelectorAll('[data-p]').forEach(el=>el.oninput=()=>{const[t,a,b]=el.dataset.p.split('.'),v=el.tagName==='FIELDSET'?[...el.querySelectorAll(':checked')].map(x=>x.value).join(', '):el.value.trim();t==='m'?cur.m[a][b]=v:cur.d[a+'.'+b]=v;dirty=true});
+showShots(M);
+$('#st').onchange=e=>{cur.status=e.target.value;dirty=true};
+$('#same').onclick=()=>{for(const k in cur.d)if(k.startsWith('con.c'))cur.d['con.p'+k.slice(5)]=cur.d[k];dirty=true;redraw()};
+$('#add').onclick=()=>{cur.m.push({});dirty=true;redraw()};
+$('#save').onclick=async()=>{const want=cur.status;try{await save(cur)}catch(e){return alert('Save failed: '+e.message)}
+if(want!==cur.status)alert(L('তথ্য অসম্পূর্ণ, তাই "যাচাই বাকি" রাখা হলো','Problems remain, so kept as Pending review'));view=problems(cur).length?'miss':'db';render()};
+$('#del').onclick=async()=>{if(!confirm(L('স্থায়ীভাবে মুছবেন?','Delete permanently?')))return;await req(store('recs','readwrite').delete(cur.id));log('delete',cur.id);recs=recs.filter(r=>r.id!==cur.id);dirty=false;view='db';render()}}
+if(view==='scan')scanView(M);
+if(view==='copy'){M.innerHTML=`<p>${L('পোর্টালে নিজে পেস্ট করুন, মিলিয়ে দেখুন, ক্যাপচা ও সাবমিট নিজে করুন।','Paste into the portal yourself, check each value, and do CAPTCHA and Submit manually.')} <a href="https://fc.bhata.gov.bd/" target="_blank" rel="noopener">fc.bhata.gov.bd</a></p>`+fields(cur).filter(x=>x.v).map(x=>{const v=x.f.t==='date'?x.v.split('-').reverse().join('/'):x.v;return`<div class="card">${esc(x.s+': '+L(x.f.b,x.f.e))}<div class="row"><b>${esc(v)}</b><button data-t="${esc(v)}">${L('কপি','Copy')}</button></div></div>`}).join('');
+M.querySelectorAll('[data-t]').forEach(b=>b.onclick=async()=>{await navigator.clipboard.writeText(b.dataset.t);b.textContent='✓'})}
+if(view==='set'){M.innerHTML=`<h3>${L('ব্যাকআপ (ফাইলে পাসওয়ার্ড নেই)','Backup (not protected)')}</h3><div class="row"><button id="bk">${L('ব্যাকআপ নিন','Download backup')}</button><label>${L('রিস্টোর','Restore')}<input id="rs" type="file" accept=".json"></label></div><h3>${L('অডিট লগ','Audit log')}</h3><div id="lg"></div><h3>${L('সব তথ্য মুছুন','Erase everything')}</h3><button id="wipe" class="bad">${L('সব মুছুন','Erase all data')}</button>`;
+req(store('audit').getAll()).then(a=>{if($('#lg'))$('#lg').innerHTML=a.slice(-30).reverse().map(x=>esc(`${new Date(x.t).toLocaleString()} ${x.a} ${x.id.slice(0,8)}`)).join('<br>')});
+$('#bk').onclick=()=>{download('fc-backup.json',JSON.stringify(recs),'application/json');log('backup')};
+$('#rs').onchange=async e=>{try{const list=JSON.parse(await e.target.files[0].text());if(!Array.isArray(list)||!list.every(r=>r.id&&r.d&&r.m))throw 0;if(!confirm(`${list.length} records. ${L('একই রেকর্ড প্রতিস্থাপিত হবে','Matching records will be overwritten')}`))return;for(const r of list)await save(r);render()}catch{alert(L('রিস্টোর ব্যর্থ: ভুল ফাইল','Restore failed: wrong file'))}};
+$('#wipe').onclick=()=>{if(prompt('DELETE লিখুন / type DELETE')!=='DELETE')return;db.close();indexedDB.deleteDatabase('fcbhata2').onsuccess=()=>location.reload()}}}
+// Fixed answers this operator set (location, bank, household count). Eligibility answers are never preset.
+const DEFAULTS={'con.cdiv':'ঢাকা','con.cdist':'ঢাকা','con.ctype':'উপজেলা','con.cupz':'সাভার','con.csub':'ইউনিয়ন','con.cuni':'তেঁতুলঝোড়া','con.cward':'ওয়ার্ড নং ০২','con.cpost':'1347','con.cvill':'নগরচর','bank.acType':'ব্যাংক অ্যাকাউন্ট','bank.bank':'সোনালী ব্যাংক','bank.branch':'সাভার শাখা','pro.male':'1','pro.female':'1','eli.size':'2','per.nation':'বাংলাদেশী','per.marital':'বিবাহিত'};
+let shots=[];
+function translit(s){const C={ক:'K',খ:'KH',গ:'G',ঘ:'GH',ঙ:'NG',চ:'CH',ছ:'CHH',জ:'J',ঝ:'JH',ঞ:'N',ট:'T',ঠ:'TH',ড:'D',ঢ:'DH',ণ:'N',ত:'T',থ:'TH',দ:'D',ধ:'DH',ন:'N',প:'P',ফ:'F',ব:'B',ভ:'BH',ম:'M',য:'J',র:'R',ল:'L',শ:'SH',ষ:'SH',স:'S',হ:'H','ড়':'R','ঢ়':'RH','য়':'Y'},V={অ:'A',আ:'A',ই:'I',ঈ:'I',উ:'U',ঊ:'U',এ:'E',ঐ:'OI',ও:'O',ঔ:'OU','া':'A','ি':'I','ী':'I','ু':'U','ূ':'U','ৃ':'RI','ে':'E','ৈ':'OI','ো':'O','ৌ':'OU','ং':'NG','ঃ':'','ঁ':'','ৎ':'T','্':''};
+C['\u09dc']='R';C['\u09dd']='RH';C['\u09df']='Y';
+const t=[...s.normalize('NFC').replace(/\u09a1\u09bc/g,'\u09dc').replace(/\u09a2\u09bc/g,'\u09dd').replace(/\u09af\u09bc/g,'\u09df')];
+return t.map((c,i)=>{if(!(c in C))return c in V?V[c]:c;const n=t[i+1];return C[c]+(n&&n in C?'A':'')}).join('').trim()}
+function parseNid(text){const lines=text.split('\n').map(l=>l.trim()).filter(Boolean);
+const after=re=>{for(const l of lines){const m=l.match(re);if(m)return m[1].replace(/[|_~]+/g,'').trim()}return''};
+const bn=w=>after(new RegExp('(?:^|\\s)'+w+'\\s*[:ঃ;]?\\s*([\\u0980-\\u09FF][\\u0980-\\u09FF .()]*)'));
+const o={nameBn:bn('নাম'),nameEn:after(/Name\s*[:;]?\s*([A-Z][A-Za-z .]+)/),fBn:bn('পিতা'),mBn:bn('মাতা'),dob:'',nid:''};
+const d=text.match(/(\d{1,2})\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s*(\d{4})/i);
+if(d)o.dob=d[3]+'-'+String('janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(d[2].toLowerCase())/3+1).padStart(2,'0')+'-'+d[1].padStart(2,'0');
+const n=text.match(/ID\s*N[Oo0]\.?\s*[:;]?\s*([\d ]{10,24})/i)||text.match(/\b(\d{17}|\d{13}|\d{3} ?\d{3} ?\d{4})\b/);
+if(n)o.nid=n[1].replace(/\s/g,'');return o}
+async function prep(file){const img=await createImageBitmap(file),k=1800/img.width,c=document.createElement('canvas');c.width=1800;c.height=Math.round(img.height*k);const x=c.getContext('2d');x.filter='grayscale(1) contrast(1.3)';x.drawImage(img,0,0,c.width,c.height);return c}
+const loadOcr=()=>window.Tesseract?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;s.onerror=()=>{s.remove();no(new Error('ইন্টারনেট সংযোগ দেখুন'))};document.head.appendChild(s)});
+function buildRecord(w,h){const r=blank();Object.assign(r.d,DEFAULTS);for(const k in DEFAULTS)if(k.startsWith('con.c'))r.d['con.p'+k.slice(5)]=DEFAULTS[k];
+const age=d=>{if(!d)return'';const a=new Date(d),t=new Date();return String(t.getFullYear()-a.getFullYear()-(t<new Date(t.getFullYear(),a.getMonth(),a.getDate())?1:0))};
+for(const k of['nameBn','nameEn','nid','dob'])r.d['ver.'+k]=w[k];
+Object.assign(r.d,{'ver.sex':'নারী','per.fBn':w.fBn,'per.fEn':translit(w.fBn),'per.mBn':w.mBn,'per.mEn':translit(w.mBn),'per.age':age(w.dob)});
+r.m=[[w,'নিজ','নারী'],[h,'স্বামী','পুরুষ']].map(([p,rel,sex])=>({nameBn:p.nameBn,nameEn:p.nameEn,rel,fBn:p.fBn,mBn:p.mBn,sex,marital:'বিবাহিত',dob:p.dob,idType:'NID',idNo:p.nid}));
+r.status='review';return r}
+function scanView(M){M.innerHTML=`<h3>NID থেকে ফর্ম পূরণ</h3><p>কার্ডের সামনের দিকের সোজা, পরিষ্কার ছবি দিন। ছবি ফোনেই পড়া হয়।</p><label class="card">স্ত্রীর NID (আবেদনকারী)<input id="wf" type="file" accept="image/*"></label><label class="card">স্বামীর NID<input id="hf" type="file" accept="image/*"></label><button class="pri" id="run">পড়ুন ও ফর্ম পূরণ করুন</button><p id="prog"></p>`;
+$('#run').onclick=async()=>{const files=[$('#wf').files[0],$('#hf').files[0]],P=$('#prog'),btn=$('#run');if(!files[0]||!files[1])return P.textContent='দুটি ছবিই দিন';
+btn.disabled=true;let worker;try{P.textContent='OCR লোড হচ্ছে… (প্রথমবার সময় লাগবে)';await loadOcr();worker=await Tesseract.createWorker(['ben','eng']);
+const res=[];for(let i=0;i<2;i++){P.textContent=`কার্ড ${i+1}/2 পড়া হচ্ছে…`;res.push((await worker.recognize(await prep(files[i]))).data.text)}
+if(!key||view!=='scan')return;cur=buildRecord(parseNid(res[0]),parseNid(res[1]));shots=files.map((f,i)=>({id:cur.id,url:URL.createObjectURL(f),text:res[i]}));dirty=true;view='edit';render()}
+catch(e){P.textContent='পড়া যায়নি: '+(e.message||e);btn.disabled=false}finally{if(worker)worker.terminate()}}}
+function showShots(M){const s=shots.filter(x=>cur&&x.id===cur.id);if(!s.length)return;M.insertAdjacentHTML('afterbegin',`<div class="card bad">প্রতিটি অক্ষর ও সংখ্যা কার্ডের সাথে মিলিয়ে নিন। OCR ভুল করতে পারে; পিতা-মাতার ইংরেজি নাম আনুমানিক।</div>`+s.map((x,i)=>`<details><summary>${i?'স্বামীর':'স্ত্রীর'} কার্ড</summary><img src="${x.url}" style="max-width:100%"><pre style="white-space:pre-wrap">${esc(x.text)}</pre></details>`).join(''))}
+open().then(d=>{db=d;start()});
+if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+</script></body></html>
